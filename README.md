@@ -2,7 +2,7 @@
 
 A small, self-hosted band manager for musicians who play in more than one band. It keeps your practices, gigs, setlists and repertoires in one place, publishes them as a calendar feed, and exposes them to an AI assistant (Claude) through an MCP server, including two-way Spotify playlist support.
 
-No database, no framework, no build step: plain PHP and one JSON file.
+No database, no framework, no build step: plain PHP and two JSON files.
 
 <!-- screenshot: home / "Upcoming" view -->
 
