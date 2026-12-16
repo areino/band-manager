@@ -4,6 +4,7 @@
   "FEED_TOKEN": "long-random-string-for-the-calendar-feed",
   "MCP_URL": "https://example.com/bands/mcp.php",
   "MCP_TOKEN": "long-random-string-for-the-mcp-server",
+  "API_TOKEN": "long-random-string-for-the-local-analysis-tool",
   "ALLOW_WRITES": true,
   "LOG_CALLS": true,
   "SP_CLIENT_ID": "from the Spotify dashboard",
