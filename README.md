@@ -2,7 +2,7 @@
 
 A small, self-hosted band manager for musicians who play in more than one band. It keeps your practices, gigs, setlists and repertoires in one place, publishes them as a calendar feed, and exposes them to an AI assistant (Claude) through an MCP server, including two-way Spotify playlist support.
 
-No database, no framework, no build step: plain PHP and two JSON files.
+No database, no framework, no build step: plain PHP and one JSON file.
 
 <!-- screenshot: home / "Upcoming" view -->
 
@@ -15,6 +15,7 @@ No database, no framework, no build step: plain PHP and two JSON files.
 - **Calendar feed (.ics)**: subscribe from Proton Calendar or any calendar app that can subscribe to a URL; one feed for all bands, or one per band.
 - **MCP server**: ask Claude things like "what's coming up this month?" or "add a gig at Sala X on 12 March with these songs".
 - **Spotify**: create a playlist from a setlist or a whole repertoire, or import a Spotify playlist into a repertoire, each in a single tool call.
+- **Local audio analysis**: a script on your computer detects key, tempo and a chord chart from any audio or video file and pushes them into a song, no cloud service and no AI involved.
 - **Mobile-friendly** web UI with a single password login and a long-lived session.
 
 <!-- screenshot: gig with setlist -->
@@ -35,6 +36,8 @@ No database, no framework, no build step: plain PHP and two JSON files.
 | `mcp.php` | MCP server (JSON-RPC over HTTP) |
 | `spotify.php` | Spotify client and the two Spotify tools |
 | `spotify_auth.php` | One-time Spotify login |
+| `api.php` | Small JSON API used by the local analysis script |
+| `bm_analyze.py` | Local tool (runs on your computer, not on the server) |
 | `config.php` | Loads `data/config.json` and defines the settings as constants |
 | `data/config.json` | **All settings and secrets** (you create this) |
 | `data/data.json` | Your data (created automatically) |
@@ -87,6 +90,7 @@ Everything lives in `data/config.json`. Each key becomes a constant used by the 
   "FEED_TOKEN": "long-random-string-for-the-calendar-feed",
   "MCP_URL": "https://example.com/bands/mcp.php",
   "MCP_TOKEN": "long-random-string-for-the-mcp-server",
+  "API_TOKEN": "long-random-string-for-the-local-analysis-tool",
   "ALLOW_WRITES": true,
   "LOG_CALLS": true,
   "SP_CLIENT_ID": "from the Spotify dashboard",
@@ -104,6 +108,7 @@ Everything lives in `data/config.json`. Each key becomes a constant used by the 
 | `FEED_TOKEN` | Secret that protects the calendar feed URL |
 | `MCP_URL` | Public URL of `mcp.php`, shown in the app for convenience |
 | `MCP_TOKEN` | Bearer token the MCP client must send |
+| `API_TOKEN` | Bearer token for `api.php` (used by `bm_analyze.py`) |
 | `ALLOW_WRITES` | `false` makes the MCP server read-only (no add/import tools) |
 | `LOG_CALLS` | Append every MCP tool call to `data/mcp.log` |
 | `SP_CLIENT_ID`, `SP_CLIENT_SECRET` | Credentials of your Spotify developer app |
@@ -195,6 +200,72 @@ Things to know:
 - Reading playlists you do not own may be restricted by Spotify; if an import fails, copy the playlist into your own account first.
 - Matching quality depends on what you write in the notes. Put the artist there.
 
+### Local analysis tool (key, tempo, chords)
+
+`bm_analyze.py` runs on **your own computer**. It reads an audio or video file, works out the key, the tempo and a chord chart with open-source tools, and sends the result to the song in Band Manager through `api.php`. Nothing leaves your machine except the small result (text), and no AI model or paid service is involved.
+
+**What it does**
+
+- Decodes any file `ffmpeg` can read (mp3, wav, flac, m4a, mp4, mov, mkv...).
+- **Key**: Krumhansl-Schmuckler profile matching on the harmonic content.
+- **Tempo**: beat tracking on the percussive part.
+- **Chords**: one chord per beat (major, minor, optionally dominant/minor 7th), smoothed over time, grouped into bars, aligned so chord changes fall on bar lines, and printed as a text chart with repeated lines collapsed (`x3`).
+- Stores `key`, `bpm` and `chords` on the song, creating the song if it does not exist. Existing values are kept unless you pass `--overwrite`. The artist goes in the song's notes, as everywhere else in the app.
+
+**Install (on your computer)**
+
+```bash
+# ffmpeg: https://ffmpeg.org  (macOS: brew install ffmpeg, Debian/Ubuntu: apt install ffmpeg)
+pip install librosa numpy scipy
+```
+
+Create `~/.config/bandmanager.json` (or use the `BM_URL` / `BM_TOKEN` environment variables, or the `--url` / `--token` flags):
+
+```json
+{ "url": "https://example.com/bands/api.php", "token": "your API_TOKEN from config.json" }
+```
+
+**Use**
+
+```bash
+./bm_analyze.py --list-bands
+
+# analyse and look at the result first, nothing is sent
+./bm_analyze.py song.mp3 --title "Jolene" --dry-run
+
+# analyse and push
+./bm_analyze.py song.mp3 --band "Blue Roses" --title "Jolene" --artist "Dolly Parton"
+
+# from a video of your own rehearsal, a section of it only
+./bm_analyze.py rehearsal.mp4 --band "Blue Roses" --title "Jolene" --start 12 --end 190
+```
+
+| Option | Use |
+|---|---|
+| `--bpm N` | Force the tempo. Fixes the common half-time / double-time mistake |
+| `--key Am` | Force the key instead of detecting it |
+| `--sevenths` | Also try dominant 7th and minor 7th chords (less reliable than triads) |
+| `--beats-per-bar N` | For 3/4, 6/8 and similar (default 4) |
+| `--offset-beats N` | Override the automatic bar alignment |
+| `--bars-per-line N` | Layout of the chart (default 4) |
+| `--no-chords` | Only key and tempo |
+| `--overwrite` | Replace values already stored on the song |
+| `--dry-run` | Print the result and do not send it |
+
+Processing takes roughly 10-20 seconds for a typical song.
+
+**How to read the result.** This is automatic analysis, so treat the chart as a **draft to check by ear**, not a transcription:
+
+- Relative major/minor pairs (C and Am) are the classic mix-up; the script says when the key is a close call.
+- Tempo can come out at half or double speed; use `--bpm`.
+- Simple, clearly played songs come out best. Dense mixes, heavy distortion, key changes and tempo changes are harder.
+- Chords are triads by default. Inversions, extensions and slash chords are not detected.
+- A recording that starts abruptly may get its first bar wrong.
+
+The chords and BPM appear on the song (in **Songs** and inside gig setlists, under a collapsible "Chords"), can be edited by hand in the song form, and Claude sees `bpm` and a `has_chords` flag in `list_songs` (not the chart itself, to keep token use low).
+
+**The API** (`api.php`) is deliberately small: `GET ?action=bands` and `POST {"action":"song", ...}` with `Authorization: Bearer <API_TOKEN>`. It validates every field (key, 20-300 BPM, URLs, chart length) before writing anything and uses the same file locking as the MCP server. See the comments at the top of `api.php` for the fields.
+
 ## Usage
 
 ### Web app
@@ -236,6 +307,7 @@ Everything is stored in `data/data.json`:
       "link": "https://instagram.com/example",
       "songs": [
         { "id": "e9157d356e65", "title": "Song", "key": "A", "notes": "Artist",
+          "bpm": 100, "chords": "| Am | F | C | G |",
           "spotify": "https://open.spotify.com/track/…", "youtube": "", "moises": "", "songsterr": "" }
       ]
     }
@@ -251,13 +323,13 @@ Everything is stored in `data/data.json`:
 }
 ```
 
-Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). Because it is a plain file, you can read it from other scripts or pages, for example to list your gigs on a personal website.
+`bpm` and `chords` are optional and only present when set. Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). Because it is a plain file, you can read it from other scripts or pages, for example to list your gigs on a personal website.
 
 ## Security notes
 
 - Everything sensitive is in `data/`: keep it unreachable from the web and out of version control.
 - Use long random values for `FEED_TOKEN`, `MCP_TOKEN` and `SP_AUTH_KEY`, and a strong `PASSWORD`.
-- Anyone with `MCP_TOKEN` can read and change your band data (unless `ALLOW_WRITES` is `false`); anyone with `FEED_TOKEN` can read your schedule.
+- Anyone with `API_TOKEN` can add and change songs; anyone with `MCP_TOKEN` can read and change your band data (unless `ALLOW_WRITES` is `false`); anyone with `FEED_TOKEN` can read your schedule.
 - The web login uses a long-lived session cookie (one year) stored in `data/sessions/`. Use "Out" on shared devices.
 - If a secret leaks, change it in `config.json` and, for `MCP_TOKEN`, update your MCP client too.
 
@@ -271,5 +343,7 @@ Dates are `YYYY-MM-DD`, times `HH:MM` (24 h). Because it is a plain file, you ca
 | MCP client does not show new tools | The client caches the tool list: reconnect it and start a new chat |
 | "Spotify is not connected yet" | Run the one-time `spotify_auth.php?key=…` login |
 | Spotify login says redirect URI mismatch | `SP_REDIRECT` differs from the URI registered in the Spotify dashboard |
+| `bm_analyze.py`: "API said 401" | `API_TOKEN` in `data/config.json` does not match the token you gave the script |
+| `bm_analyze.py`: "ffmpeg not found" | Install ffmpeg, or set `FFMPEG=/path/to/ffmpeg` |
 | Spotify 403 on playlist actions | Account or app restrictions of Spotify's Personal tier; check the app settings in the dashboard |
 | Logged out too often | Make sure `data/` is writable so `data/sessions/` can be created |

@@ -85,6 +85,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $up('gigs',['id'=>$id,'band'=>$bid,'place'=>trim($_POST['place']),'date'=>$dt('date'),'time'=>$tm('time'),'dur'=>(int)$_POST['dur']?:90,'songs'=>$songs,'notes'=>trim($_POST['notes'])]); $back='?v=gigs'; break;
       case 'save_song':
         $song = ['id'=>$id,'title'=>trim($_POST['title'])?:'Untitled','key'=>trim($_POST['key']),'spotify'=>url($_POST['sp']),'youtube'=>url($_POST['yt']),'moises'=>url($_POST['mo']),'songsterr'=>url($_POST['ss']),'notes'=>trim($_POST['notes'])];
+        $old = fnd(fnd($d['bands'],$bid)['songs'] ?? [], $id) ?: [];                       // bpm/chords may come from the local analyser
+        $bpm = isset($_POST['bpm']) ? (int)$_POST['bpm'] : (int)($old['bpm'] ?? 0);
+        if ($bpm >= 20 && $bpm <= 300) $song['bpm'] = $bpm;
+        $ch = isset($_POST['chords']) ? str_replace(["\r\n","\r"], "\n", trim($_POST['chords'])) : (string)($old['chords'] ?? '');
+        if ($ch !== '') $song['chords'] = mb_substr($ch, 0, 20000);
         foreach ($d['bands'] as &$b) if ($b['id']===$bid) { $f = false;
           foreach ($b['songs'] as $i=>$x) if ($x['id']===$id) { $b['songs'][$i]=$song; $f=true; }
           if (!$f) $b['songs'][] = $song; }
@@ -125,6 +130,10 @@ function links($s) {
     if (!empty($s[$k])) $o.='<a class="chip" href="'.h($s[$k]).'" target="_blank" rel="noopener">'.$n.'</a>';
   return $o;
 }
+function bpmtag($s) { return !empty($s['bpm']) ? ' <span class="mu">· '.(int)$s['bpm'].' BPM</span>' : ''; }
+function chordbox($s) {
+  return !empty($s['chords']) ? '<details><summary class="mu">Chords</summary><pre style="white-space:pre-wrap;font-size:13px;margin:6px 0">'.h($s['chords']).'</pre></details>' : '';
+}
 function delform($k,$id,$csrf) {
   return '<form method="post" onsubmit="return confirm(\'Delete?\')" style="display:inline"><input type="hidden" name="a" value="del"><input type="hidden" name="k" value="'.$k.'"><input type="hidden" name="id" value="'.h($id).'"><input type="hidden" name="csrf" value="'.$csrf.'"><button class="link danger">Delete</button></form>';
 }
@@ -142,7 +151,7 @@ function upcoming($d) {
 function setlist($g, $band) { // ordered song list html
   $sm = smap($band); $o = '<ol class="songs">';
   foreach ($g['songs'] as $sid) if (isset($sm[$sid])) { $x = $sm[$sid];
-    $o .= '<li>'.h($x['title']).($x['key']?' <span class="mu">· '.h($x['key']).'</span>':'').($x['notes']?'<div class="mu">'.h($x['notes']).'</div>':'').'<div>'.links($x).'</div></li>'; }
+    $o .= '<li>'.h($x['title']).($x['key']?' <span class="mu">· '.h($x['key']).'</span>':'').bpmtag($x).($x['notes']?'<div class="mu">'.h($x['notes']).'</div>':'').'<div>'.links($x).'</div>'.chordbox($x).'</li>'; }
   return $o.'</ol>';
 }
 $J = JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT;
@@ -243,19 +252,21 @@ if ($v === 'home'): $up = upcoming($d); ?>
     <form method="post" class="card"><input type="hidden" name="a" value="save_song"><input type="hidden" name="csrf" value="<?=$csrf?>"><input type="hidden" name="id" value="<?=h($s['id']??'')?>"><input type="hidden" name="band" value="<?=h($cb['id'])?>">
       <div class="g2"><div><label>Title</label><input name="title" required value="<?=h($s['title']??'')?>"></div>
       <div><label>Key</label><input name="key" placeholder="Am" value="<?=h($s['key']??'')?>"></div></div>
+      <div class="g2"><div><label>BPM</label><input name="bpm" type="number" min="20" max="300" value="<?=h($s['bpm']??'')?>"></div><div></div></div>
       <label>Spotify URL</label><input name="sp" value="<?=h($s['spotify']??'')?>">
       <label>YouTube URL</label><input name="yt" value="<?=h($s['youtube']??'')?>">
       <label>Moises URL</label><input name="mo" value="<?=h($s['moises']??'')?>">
       <label>Songsterr URL</label><input name="ss" value="<?=h($s['songsterr']??'')?>">
       <label>Notes (tempo, intro, capo…)</label><textarea name="notes" rows="2"><?=h($s['notes']??'')?></textarea>
+      <label>Chords</label><textarea name="chords" rows="8" style="font-family:monospace" placeholder=""><?=h($s['chords']??'')?></textarea>
       <p><button>Save</button> <a href="?v=songs" class="mu">Cancel</a></p>
     </form>
   <?php else: $ss = $cb['songs']; usort($ss,fn($a,$b)=>strcasecmp($a['title'],$b['title'])); ?>
     <h1>Repertoire <a href="?v=songs&new=1">+ New song</a></h1>
     <p class="mu">All the songs <?=h($cb['name'])?> can play. Gigs pick an ordered subset from here.</p>
     <?php foreach ($ss as $s): ?>
-      <div class="card"><div class="row"><div><b><?=h($s['title'])?></b><?=$s['key']?' <span class="mu">· '.h($s['key']).'</span>':''?>
-        <?=$s['notes']?'<div class="mu">'.h($s['notes']).'</div>':''?><div><?=links($s)?></div></div>
+      <div class="card"><div class="row"><div><b><?=h($s['title'])?></b><?=$s['key']?' <span class="mu">· '.h($s['key']).'</span>':''?><?=bpmtag($s)?>
+        <?=$s['notes']?'<div class="mu">'.h($s['notes']).'</div>':''?><div><?=links($s)?></div><?=chordbox($s)?></div>
         <div><a href="?v=songs&edit=<?=h($s['id'])?>">Edit</a> <?=delform('song',$s['id'],$csrf)?></div></div></div>
     <?php endforeach; endif; ?>
 

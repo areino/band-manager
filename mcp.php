@@ -35,7 +35,7 @@ function resolve_songs($b, $list) { // ids or exact titles -> ids
 function chk_date($s) { if (!preg_match('/^\d{4}-\d\d-\d\d$/', (string)$s) || !strtotime($s)) fail('date must be YYYY-MM-DD'); return $s; }
 function chk_time($s) { if (!preg_match('/^\d\d:\d\d$/', (string)$s)) fail('time must be HH:MM (24h)'); return $s; }
 function newid() { return bin2hex(random_bytes(6)); }
-function song_out($s) { return array_filter(['id'=>$s['id'],'title'=>$s['title'],'key'=>$s['key'],'notes'=>$s['notes'],'spotify'=>$s['spotify'],'youtube'=>$s['youtube'],'moises'=>$s['moises'],'songsterr'=>$s['songsterr']], fn($v)=>$v!==''); }
+function song_out($s) { return array_filter(['id'=>$s['id'],'title'=>$s['title'],'key'=>$s['key'],'notes'=>$s['notes'],'spotify'=>$s['spotify'],'youtube'=>$s['youtube'],'moises'=>$s['moises'],'songsterr'=>$s['songsterr'],'bpm'=>$s['bpm'] ?? '','has_chords'=>!empty($s['chords']) ? true : ''], fn($v)=>$v!==''); }
 
 
 function log_call($name, $args, $err, $ms) {
