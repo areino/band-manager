@@ -56,7 +56,7 @@ No database, no framework, no build step: plain PHP and one JSON file.
 ## Installation
 
 1. **Copy the files** to a folder on your hosting, for example `https://example.com/bands/`:
-   `index.php`, `mcp.php`, `spotify.php`, `spotify_auth.php`, `config.php`.
+   `index.php`, `mcp.php`, `spotify.php`, `spotify_auth.php`, `config.php`, `api.php`.
 2. **Create the `data/` folder** next to them (the app creates it if it can, but create it yourself to be safe).
 3. **Block web access to `data/`.** It will contain your password, tokens and all your data. See [Protecting `data/`](#protecting-data).
 4. **Create `data/config.json`** (see [Configuration](#configuration)).
